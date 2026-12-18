@@ -68,7 +68,7 @@ namespace VirtualStorage {
     static constexpr uint16_t capacity = 4096, block = 512, telemetry_size = 56;
 
   private:
-    enum Op : uint8_t { None, Ready, Hello, Ping, List = 0x41, Open, Read, Close, Control = 0x81, Event = 0xC1 };
+    enum Op : uint8_t { None, Ready, Hello, Ping, List = 0x41, Open, Read, Close, Control = 0x81, Event = 0xC1, FaultMsg = 0xE1 };
     enum : uint16_t { Header = 14, Flag = 0x7E, Escape = 0x7D };
     State phase = Offline;
     Op pending = None;
@@ -370,6 +370,42 @@ namespace VirtualStorage {
         stop(Closing);
         request(Close);
       }
+    }
+
+    // Build an escaped, CRC16-protected emergency FaultMsg (0xE1) wire frame.
+    uint16_t encode_fault(uint8_t *wire, const uint16_t cap, const char *msg) const {
+      uint8_t raw[Header + 96 + 2];
+      raw[0] = 1;
+      raw[1] = FaultMsg;
+      store(raw + 2, session);
+      store(raw + 6, 0);
+      store(raw + 10, 0);
+      uint16_t n = 0;
+      if (msg) {
+        while (n < 96 && msg[n]) {
+          raw[Header + n] = uint8_t(msg[n]);
+          ++n;
+        }
+      }
+      const uint16_t crc = checksum(raw, Header + n);
+      raw[Header + n] = uint8_t(crc);
+      raw[Header + n + 1] = uint8_t(crc >> 8);
+      const uint16_t raw_len = Header + n + 2;
+      uint16_t out = 0;
+      if (cap < 2) return 0;
+      wire[out++] = Flag;
+      for (uint16_t i = 0; i < raw_len; ++i) {
+        uint8_t c = raw[i];
+        if (c == Flag || c == Escape) {
+          if (out + 2 >= cap) return 0;
+          wire[out++] = Escape;
+          c ^= 0x20;
+        }
+        else if (out + 1 >= cap) return 0;
+        wire[out++] = c;
+      }
+      wire[out++] = Flag;
+      return out;
     }
 
     // The owner must terminate the old job before allowing rediscovery.

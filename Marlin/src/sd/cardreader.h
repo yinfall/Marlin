@@ -324,6 +324,7 @@ public:
     static bool virtualAborting() { return flag.virtual_job && flag.abort_sd_printing; }
     static void virtualInit();
     static void virtualTask();
+    static void virtualNotifyKill(FSTR_P const err, FSTR_P const comp=nullptr);
     static void selectVirtual(const char *name);
     static bool deferVirtualStart(const bool start);
     static const char* virtualFilename();

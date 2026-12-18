@@ -129,6 +129,34 @@ void CardReader::virtualInit() {
   link_port.begin(VIRTUAL_STORAGE_BAUDRATE);
 }
 
+void CardReader::virtualNotifyKill(FSTR_P const err, FSTR_P const comp) {
+  char msg[96];
+  size_t pos = 0;
+  const char *e = err ? FTOP(err) : nullptr;
+  const char *c = comp ? FTOP(comp) : nullptr;
+  if (e && *e) {
+    while (pos < sizeof(msg) - 1 && e[pos]) { msg[pos] = e[pos]; ++pos; }
+  }
+  else {
+    static const char fallback[] = "Printer Halted";
+    for (size_t i = 0; fallback[i] && pos < sizeof(msg) - 1; ++i) msg[pos++] = fallback[i];
+  }
+  if (c && *c && pos + 3 < sizeof(msg)) {
+    msg[pos++] = ':';
+    msg[pos++] = ' ';
+    for (size_t i = 0; c[i] && pos < sizeof(msg) - 1; ++i) msg[pos++] = c[i];
+  }
+  msg[pos] = 0;
+  uint8_t wire[2 * (14 + 96 + 2) + 2];
+  const uint16_t n = source.encode_fault(wire, sizeof(wire), msg);
+  if (!n) return;
+  // Send twice so even if a previous TX frame was interrupted, the second frame decodes cleanly.
+  for (uint8_t rep = 0; rep < 2; ++rep) {
+    link_port.write(wire, n);
+    link_port.flush();
+  }
+}
+
 void CardReader::selectVirtual(const char * const name) {
   if (flag.virtual_job || isPrinting() || flag.saving || flag.logging || marlin.printJobOngoing() || print_job_timer.isPaused()) {
     SERIAL_ERROR_MSG("Media busy");

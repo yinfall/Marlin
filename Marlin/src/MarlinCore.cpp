@@ -1022,6 +1022,8 @@ void Marlin::kill(FSTR_P const lcd_error/*=nullptr*/, FSTR_P const lcd_component
     hostui.kill();
   #endif
 
+  TERN_(VIRTUAL_STORAGE, card.virtualNotifyKill(lcd_error, lcd_component));
+
   minkill(steppers_off);
 }
 

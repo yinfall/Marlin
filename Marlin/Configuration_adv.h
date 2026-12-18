@@ -2078,7 +2078,7 @@
   //#define VIRTUAL_STORAGE
   #if ENABLED(VIRTUAL_STORAGE)
     #define VIRTUAL_STORAGE_SERIAL_PORT 2
-    #define VIRTUAL_STORAGE_BAUDRATE 500000
+    #define VIRTUAL_STORAGE_BAUDRATE 250000
     // Optional dedicated encoder. Define VIRTUAL_STORAGE_EN1_PIN, VIRTUAL_STORAGE_EN2_PIN,
     // and VIRTUAL_STORAGE_ENC_PIN in the board pins header after verifying the wiring.
     //#define VIRTUAL_STORAGE_ENCODER
