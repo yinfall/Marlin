@@ -41,6 +41,7 @@
  *     B1  Set an optimized binary file transfer mode
  */
 void GcodeSuite::M28() {
+  TERN_(VIRTUAL_STORAGE, if (card.flag.virtual_job) return);
 
   #if ENABLED(BINARY_FILE_TRANSFER)
 

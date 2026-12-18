@@ -147,6 +147,7 @@ void PrintJobRecovery::changed() {
  * If a saved state exists send 'M1000 S' to initiate job recovery.
  */
 bool PrintJobRecovery::check() {
+  TERN_(VIRTUAL_STORAGE, if (card.flag.virtual_job) return false);
   //if (!card.isMounted()) card.mount();
   bool success = false;
   if (card.isMounted()) {
@@ -172,6 +173,7 @@ void PrintJobRecovery::cancel() {
  * Delete the recovery file and clear the recovery data
  */
 void PrintJobRecovery::purge() {
+  TERN_(VIRTUAL_STORAGE, if (card.flag.virtual_job) return);
   init();
   card.removeJobRecoveryFile();
 }
@@ -192,6 +194,7 @@ void PrintJobRecovery::load() {
  * Set info fields that won't change
  */
 void PrintJobRecovery::prepare() {
+  TERN_(VIRTUAL_STORAGE, if (card.flag.virtual_job) return);
   card.getAbsFilenameInCWD(info.sd_filename);  // SD filename
   cmd_sdpos = 0;
 }
@@ -200,6 +203,7 @@ void PrintJobRecovery::prepare() {
  * Save the current machine state to the power-loss recovery file
  */
 void PrintJobRecovery::save(const bool force/*=false*/, const float zraise/*=POWER_LOSS_ZRAISE*/, const bool raised/*=false*/) {
+  TERN_(VIRTUAL_STORAGE, if (card.flag.virtual_job) return);
 
   // We don't check isStillPrinting here so a save may occur during a pause
 
@@ -415,6 +419,7 @@ void PrintJobRecovery::write() {
  * Resume the saved print job
  */
 void PrintJobRecovery::resume() {
+  TERN_(VIRTUAL_STORAGE, if (card.flag.virtual_job) return);
   // Get these fields before any moves because stepper.cpp overwrites them
   const xyze_pos_t resume_pos = info.current_position;
   const uint32_t resume_sdpos = info.sdpos;

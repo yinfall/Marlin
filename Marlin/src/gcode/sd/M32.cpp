@@ -38,6 +38,7 @@
  *    M32 S60 !PATH/TO/FILE.GCO#  ; Start FILE.GCO at byte 60
  */
 void GcodeSuite::M32() {
+  TERN_(VIRTUAL_STORAGE, if (card.flag.virtual_job) return);
   if (card.isStillPrinting()) planner.synchronize();
 
   if (card.isMounted()) {

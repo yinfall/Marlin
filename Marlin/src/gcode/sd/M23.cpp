@@ -42,6 +42,10 @@
  *   (The path is relative to the root directory)
  */
 void GcodeSuite::M23() {
+  #if ENABLED(VIRTUAL_STORAGE)
+    if (!strncmp(parser.string_arg, "vs:/", 4))
+      return card.selectVirtual(parser.string_arg + 4);
+  #endif
   // Simplify3D includes the size, so zero out all spaces (#7227)
   for (char *fn = parser.string_arg; *fn; ++fn) if (*fn == ' ') *fn = '\0';
   card.openFileRead(parser.string_arg);

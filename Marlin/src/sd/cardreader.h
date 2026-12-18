@@ -73,6 +73,9 @@ typedef struct {
        filenameIsDir:1,         // The working item is a directory
        workDirIsRoot:1,         // The working directory is / so there's no parent
        abort_sd_printing:1      // Abort by calling abortSDPrinting() at the main loop()
+       #if ENABLED(VIRTUAL_STORAGE)
+         , virtual_job:1, virtual_open:1, reset_virtual_line:1, virtual_park_wait:1, virtual_link_paused:1
+       #endif
        #if MEDIA_SUPPORT_BIN_FILES
          , filenameIsBin:1      // The working item is a BIN file
        #endif
@@ -315,17 +318,34 @@ public:
   static char* getWorkDirName()  { workDir.getDosName(filename); return filename; }
   static MediaFile& getWorkDir() { return workDir.isOpen() ? workDir : root; }
 
+  // Virtual print file lifecycle, independent of physical media mounting
+  #if ENABLED(VIRTUAL_STORAGE)
+    static uint32_t virtual_committed_pos;
+    static bool virtualAborting() { return flag.virtual_job && flag.abort_sd_printing; }
+    static void virtualInit();
+    static void virtualTask();
+    static void selectVirtual(const char *name);
+    static bool deferVirtualStart(const bool start);
+    static const char* virtualFilename();
+    static void closeVirtual();
+    static int16_t getVirtual();
+    static void seekVirtual(const uint32_t index);
+  #endif
+
   // Print File stats
   static uint32_t getFileSize()  { return filesize; }
   static uint32_t getIndex()     { return sdpos; }
-  static bool isFileOpen()       { return isMounted() && myfile.isOpen(); }
+  static bool isFileOpen()       { return TERN0(VIRTUAL_STORAGE, flag.virtual_open) || (isMounted() && myfile.isOpen()); }
   static bool eof()              { return getIndex() >= getFileSize(); }
 
   // File data operations
   static int16_t get()                            { int16_t out = (int16_t)myfile.read(); sdpos = myfile.curPosition(); return out; }
   static int16_t read(void *buf, uint16_t nbyte)  { return myfile.isOpen() ? myfile.read(buf, nbyte) : -1; }
   static int16_t write(void *buf, uint16_t nbyte) { return myfile.isOpen() ? myfile.write(buf, nbyte) : -1; }
-  static void setIndex(const uint32_t index)      { myfile.seekSet((sdpos = index)); }
+  static void setIndex(const uint32_t index) {
+    TERN_(VIRTUAL_STORAGE, if (flag.virtual_job) return seekVirtual(index));
+    myfile.seekSet((sdpos = index));
+  }
 
   #if ENABLED(AUTO_REPORT_SD_STATUS)
     //

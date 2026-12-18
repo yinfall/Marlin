@@ -514,6 +514,12 @@ void CardReader::copyName(char * const dst, const char * const src, const size_t
 // Echo the DOS 8.3 filename (and long filename, if any)
 //
 void CardReader::printSelectedFilename() {
+  #if ENABLED(VIRTUAL_STORAGE)
+    if (flag.virtual_open) {
+      SERIAL_ECHOLNPGM("vs:/", virtualFilename());
+      return;
+    }
+  #endif
   if (myfile.isOpen()) {
     char dosFilename[SHORT_FILENAME_BYTES];
     myfile.getDosName(dosFilename);
@@ -793,6 +799,7 @@ void CardReader::manage_media() {
 
   ui.media_changed(old_stat, stat);     // Update the UI or flag an error
 
+  TERN_(VIRTUAL_STORAGE, if (flag.virtual_job) return);
   if (stat == INSERT_NONE) return;      // Exit if no media is present
 
   // First mount on boot? Load emulated EEPROM and look for PLR file.
@@ -824,10 +831,12 @@ void CardReader::release() {
   if (!flag.mounted) return;
 
   // Card removed while printing? Abort!
-  if (isStillPrinting())
-    abortFilePrintSoon();
-  else
-    endFilePrintNow();
+  if (!TERN0(VIRTUAL_STORAGE, flag.virtual_job)) {
+    if (isStillPrinting())
+      abortFilePrintSoon();
+    else
+      endFilePrintNow();
+  }
 
   flag.mounted = false;
   flag.workDirIsRoot = true;
@@ -856,7 +865,7 @@ void CardReader::openAndPrintFile(const char *name) {
  * Used by M24 and anywhere Start / Resume applies.
  */
 void CardReader::startOrResumeFilePrinting() {
-  if (isMounted()) {
+  if (isMounted() || TERN0(VIRTUAL_STORAGE, flag.virtual_open)) {
     flag.sdprinting = true;
     flag.sdprintdone = false;
     TERN_(SD_RESORT, flush_presort());
@@ -870,6 +879,7 @@ void CardReader::endFilePrintNow(TERN_(SD_RESORT, const bool re_sort/*=false*/))
   TERN_(ADVANCED_PAUSE_FEATURE, paused_for_filament_change = 0);
   TERN_(DWIN_CREALITY_LCD, hmiFlag.print_finish = flag.sdprinting);
   flag.abort_sd_printing = false;
+  TERN_(VIRTUAL_STORAGE, if (flag.virtual_job) return closeVirtual());
   if (isFileOpen()) myfile.close();
   TERN_(SD_RESORT, if (re_sort) presort());
 }
@@ -938,7 +948,7 @@ void announceOpen(const uint8_t doing, const char * const path) {
  *   - 2 : Resuming from a sub-procedure
  */
 void CardReader::openFileRead(const char * const path, const uint8_t subcall_type/*=0*/) {
-  if (!isMounted()) return openFailed(path);
+  if (TERN0(VIRTUAL_STORAGE, flag.virtual_job) || !isMounted()) return openFailed(path);
 
   switch (subcall_type) {
     case 0:      // Starting a new print. "Now fresh file: ..."
@@ -1010,7 +1020,7 @@ inline void echo_write_to_file(const char * const fname) {
 // Open a file by DOS path for write
 //
 void CardReader::openFileWrite(const char * const path) {
-  if (!isMounted()) return;
+  if (TERN0(VIRTUAL_STORAGE, flag.virtual_job) || !isMounted()) return;
 
   announceOpen(2, path);
   TERN_(HAS_MEDIA_SUBCALLS, file_subcall_ctr = 0);
@@ -1065,7 +1075,7 @@ bool CardReader::fileExists(const char * const path) {
 // Delete a file by name in the working directory
 //
 void CardReader::removeFile(const char * const name) {
-  if (!isMounted()) return;
+  if (TERN0(VIRTUAL_STORAGE, flag.virtual_job) || !isMounted()) return;
 
   //abortFilePrintNow();
 
@@ -1253,6 +1263,7 @@ void CardReader::write_command(char * const buf) {
 // Close the working file.
 //
 void CardReader::closefile(const bool store_location/*=false*/) {
+  TERN_(VIRTUAL_STORAGE, if (flag.virtual_job) return);
   myfile.sync();
   myfile.close();
   flag.saving = flag.logging = false;

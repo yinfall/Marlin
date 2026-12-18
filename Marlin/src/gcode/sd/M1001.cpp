@@ -72,10 +72,11 @@ void GcodeSuite::M1001() {
   card.flag.sdprinting = card.flag.sdprintdone = false;
 
   // If there's another auto#.g file to run...
-  if (TERN(NO_SD_AUTOSTART, false, card.autofile_check())) return;
+  if (!TERN0(VIRTUAL_STORAGE, card.flag.virtual_job) && TERN(NO_SD_AUTOSTART, false, card.autofile_check())) return;
 
   // Purge the recovery file...
   TERN_(POWER_LOSS_RECOVERY, recovery.purge());
+  TERN_(VIRTUAL_STORAGE, card.flag.virtual_job = false);
 
   // Report total print time
   const bool long_print = print_job_timer.duration() > 60;

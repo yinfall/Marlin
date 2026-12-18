@@ -2074,6 +2074,17 @@
     //#define EXPORT_ACTIVE_SETTINGS
   #endif
 
+  // Read G-code files from a dedicated serial file server (M23 vs:/name.gcode).
+  //#define VIRTUAL_STORAGE
+  #if ENABLED(VIRTUAL_STORAGE)
+    #define VIRTUAL_STORAGE_SERIAL_PORT 2
+    #define VIRTUAL_STORAGE_BAUDRATE 500000
+    // Optional dedicated encoder. Define VIRTUAL_STORAGE_EN1_PIN, VIRTUAL_STORAGE_EN2_PIN,
+    // and VIRTUAL_STORAGE_ENC_PIN in the board pins header after verifying the wiring.
+    //#define VIRTUAL_STORAGE_ENCODER
+    #define VIRTUAL_STORAGE_PULSES 4
+  #endif
+
   // Add an optimized binary file transfer mode, initiated with 'M28 B1'
   //#define BINARY_FILE_TRANSFER
 

@@ -412,6 +412,18 @@ static_assert(COUNT(arm) == LOGICAL_AXES, "AXIS_RELATIVE_MODES must contain " _L
   #error "LIGHTWEIGHT_UI requires a U8GLIB_ST7920-based display."
 #endif
 
+#if ENABLED(VIRTUAL_STORAGE)
+  #if !HAS_MEDIA
+    #error "VIRTUAL_STORAGE requires media support."
+  #elif !defined(VIRTUAL_STORAGE_SERIAL_PORT) || VIRTUAL_STORAGE_SERIAL_PORT < 1
+    #error "VIRTUAL_STORAGE requires a dedicated hardware serial port."
+  #elif ENABLED(VIRTUAL_STORAGE_ENCODER) && (!PIN_EXISTS(VIRTUAL_STORAGE_EN1) || !PIN_EXISTS(VIRTUAL_STORAGE_EN2) || !PIN_EXISTS(VIRTUAL_STORAGE_ENC) || !WITHIN(VIRTUAL_STORAGE_PULSES, 1, 8))
+    #error "VIRTUAL_STORAGE_ENCODER requires two encoder pins, a button pin and 1-8 pulses per step."
+  #elif defined(VIRTUAL_STORAGE_PORT_CONFLICT)
+    #error "VIRTUAL_STORAGE_SERIAL_PORT conflicts with another serial device."
+  #endif
+#endif
+
 /**
  * SD Card Settings
  */

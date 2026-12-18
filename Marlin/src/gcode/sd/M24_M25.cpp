@@ -68,6 +68,7 @@
  *     T<time>  Elapsed time since start of print
  */
 void GcodeSuite::M24() {
+  TERN_(VIRTUAL_STORAGE, if (card.deferVirtualStart(true)) return);
   // A UI that parked the nozzle on pause may need to unpark first
   if (TERN0(EXTENSIBLE_UI, ExtUI::onResumeRequest())) return;
 
@@ -124,6 +125,7 @@ void GcodeSuite::M24() {
  *   position. 'M24' will move the head back before resuming the print.
  */
 void GcodeSuite::M25() {
+  TERN_(VIRTUAL_STORAGE, if (card.deferVirtualStart(false)) return);
 
   #if ENABLED(PARK_HEAD_ON_PAUSE)
 

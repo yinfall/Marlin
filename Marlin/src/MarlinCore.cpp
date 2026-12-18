@@ -408,6 +408,9 @@ void Marlin::startOrResumeJob() {
 
   inline void abortSDPrinting() {
     IF_DISABLED(NO_SD_AUTOSTART, card.autofile_cancel());
+    #if ALL(POWER_LOSS_RECOVERY, VIRTUAL_STORAGE)
+      const bool preserve_recovery = card.flag.virtual_job;
+    #endif
     card.abortFilePrintNow(TERN_(SD_RESORT, true));
 
     queue.clear();
@@ -421,7 +424,9 @@ void Marlin::startOrResumeJob() {
 
     marlin.heatup_done();
 
-    TERN_(POWER_LOSS_RECOVERY, recovery.purge());
+    #if ENABLED(POWER_LOSS_RECOVERY)
+      if (!TERN0(VIRTUAL_STORAGE, preserve_recovery)) recovery.purge();
+    #endif
 
     #ifdef EVENT_GCODE_SD_ABORT
       queue.enqueue_now(F(EVENT_GCODE_SD_ABORT));
@@ -836,6 +841,8 @@ void Marlin::idle(const bool no_stepper_sleep/*=false*/) {
 
   // Bed Distance Sensor task
   TERN_(BD_SENSOR, bdl.process());
+
+  TERN_(VIRTUAL_STORAGE, if (!is(MF_INITIALIZING)) card.virtualTask());
 
   // Core Marlin activities
   manage_inactivity(no_stepper_sleep);
@@ -1270,6 +1277,7 @@ void setup() {
   #define SETUP_RUN(C) do{ SETUP_LOG(STRINGIFY(C)); C; }while(0)
 
   MYSERIAL1.begin(BAUDRATE);
+  TERN_(VIRTUAL_STORAGE, card.virtualInit());
   MTimeout24(1000).wait_until([]{ return MYSERIAL1.connected(); });
 
   #if ANY(SOVOL_SV06_RTS, CREALITY_RTS)

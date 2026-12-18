@@ -36,7 +36,7 @@
  *   S<pos>  Next file read position to set
  */
 void GcodeSuite::M26() {
-  if (card.isMounted() && parser.seenval('S'))
+  if ((card.isMounted() || TERN0(VIRTUAL_STORAGE, card.flag.virtual_open)) && parser.seenval('S'))
     card.setIndex(parser.value_long());
 }
 

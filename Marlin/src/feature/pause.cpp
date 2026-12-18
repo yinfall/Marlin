@@ -205,6 +205,7 @@ bool load_filament(const float slow_load_length/*=0*/, const float fast_load_len
     return false;
   }
 
+  TERN_(VIRTUAL_STORAGE, if (card.virtualAborting()) return false);
   if (pause_for_user) {
     if (show_lcd) ui.pause_show_message(PAUSE_MESSAGE_INSERT, mode);
     SERIAL_ECHO_MSG(_PMSG(STR_FILAMENT_CHANGE_INSERT));
@@ -229,6 +230,7 @@ bool load_filament(const float slow_load_length/*=0*/, const float fast_load_len
     }
   }
 
+  TERN_(VIRTUAL_STORAGE, if (card.virtualAborting()) return false);
   if (show_lcd) ui.pause_show_message(PAUSE_MESSAGE_LOAD, mode);
 
   #if ENABLED(DUAL_X_CARRIAGE)
@@ -309,7 +311,7 @@ bool load_filament(const float slow_load_length/*=0*/, const float fast_load_len
           #if HAS_FILAMENT_SENSOR
             bool ran_out = runout.filament_ran_out;
           #endif
-          while (pause_menu_response == PAUSE_RESPONSE_WAIT_FOR) {
+          while (pause_menu_response == PAUSE_RESPONSE_WAIT_FOR && !TERN0(VIRTUAL_STORAGE, card.virtualAborting())) {
             marlin.idle_no_sleep();
             #if HAS_FILAMENT_SENSOR
               // A runout can be detected after the prompt (e.g., a motion sensor at the end of
@@ -572,6 +574,7 @@ void show_continue_prompt(const bool is_reload) {
 
 void wait_for_confirmation(const bool is_reload/*=false*/, const int8_t max_beep_count/*=0*/ DXC_ARGS) {
   DEBUG_SECTION(wfc, "wait_for_confirmation", true);
+  TERN_(VIRTUAL_STORAGE, if (card.virtualAborting()) return);
   DEBUG_ECHOLNPGM("... is_reload:", is_reload, " maxbeep:", max_beep_count DXC_SAY);
 
   bool nozzle_timed_out = false;
@@ -604,6 +607,7 @@ void wait_for_confirmation(const bool is_reload/*=false*/, const int8_t max_beep
     bool cleared = false;
   #endif
 
+  TERN_(VIRTUAL_STORAGE, card.flag.virtual_park_wait = (card.flag.virtual_open || card.flag.virtual_link_paused) && !is_reload);
   while (marlin.wait_for_user) {
     impatient_beep(max_beep_count);
 
@@ -643,6 +647,7 @@ void wait_for_confirmation(const bool is_reload/*=false*/, const int8_t max_beep
       #endif
 
       TERN_(HAS_RESUME_CONTINUE, marlin.wait_for_user_response(0, true)); // Wait for LCD click or M108
+      TERN_(VIRTUAL_STORAGE, if (card.virtualAborting()) break);
 
       TERN_(HOST_PROMPT_SUPPORT, hostui.prompt_do(PROMPT_INFO, GET_TEXT_F(MSG_REHEATING)));
 
@@ -653,6 +658,7 @@ void wait_for_confirmation(const bool is_reload/*=false*/, const int8_t max_beep
 
       // Wait for the heaters to reach the target temperatures
       ensure_safe_temperature(false);
+      TERN_(VIRTUAL_STORAGE, if (card.virtualAborting()) break);
 
       // Show the prompt to continue
       show_continue_prompt(is_reload);
@@ -676,6 +682,7 @@ void wait_for_confirmation(const bool is_reload/*=false*/, const int8_t max_beep
     TERN_(CREALITY_RTS, marlin.wait_for_user = false);
     marlin.idle_no_sleep();
   }
+  TERN_(VIRTUAL_STORAGE, card.flag.virtual_park_wait = false);
   TERN_(DUAL_X_CARRIAGE, motion.set_extruder_duplication(saved_ext_dup_mode, saved_ext));
 }
 
@@ -730,7 +737,7 @@ void resume_print(
   );
   //*/
 
-  if (!paused_for_filament_change) return;
+  if (!paused_for_filament_change || TERN0(VIRTUAL_STORAGE, card.virtualAborting())) return;
 
   // Re-enable the heaters if they timed out
   bool nozzle_timed_out = pause_for_user;
@@ -745,6 +752,7 @@ void resume_print(
   // Load the new filament
   load_filament(slow_load_length, fast_load_length, purge_length, max_beep_count, show_lcd, nozzle_timed_out, PAUSE_MODE_SAME DXC_PASS);
 
+  TERN_(VIRTUAL_STORAGE, if (card.virtualAborting()) return);
   if (targetTemp > 0) {
     thermalManager.setTargetHotend(targetTemp, motion.extruder);
     thermalManager.wait_for_hotend(motion.extruder, false);
@@ -754,6 +762,7 @@ void resume_print(
 
   // Check Temperature before moving hotend
   ensure_safe_temperature(DISABLED(BELTPRINTER));
+  TERN_(VIRTUAL_STORAGE, if (card.virtualAborting()) return);
 
   // Retract to prevent oozing
   motion.unscaled_e_move(-(PAUSE_PARK_RETRACT_LENGTH), feedRate_t(PAUSE_PARK_RETRACT_FEEDRATE));

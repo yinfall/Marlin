@@ -589,11 +589,12 @@ void GCodeQueue::get_serial_commands() {
   inline void GCodeQueue::get_sdcard_commands() {
     static uint8_t sd_input_state = PS_NORMAL;
     // Get commands if there are more in the file
-    if (!card.isStillFetching() || !card.isInserted()) return;
+    const bool remote = TERN0(VIRTUAL_STORAGE, card.flag.virtual_open);
+    if (!card.isStillFetching() || (!remote && !card.isInserted())) return;
 
     #if HAS_SD_DETECT
       // Abort print if SD card was removed mid-print
-      if (!card.isInserted()) {
+      if (!remote && !card.isInserted()) {
         SERIAL_ERROR_MSG(STR_SD_ERR_CARD_REMOVED, F(STR_PRINT_ABORTED));
         card.abortFilePrintNow();
         return;
@@ -604,10 +605,27 @@ void GCodeQueue::get_serial_commands() {
       #define SD_MAX_READ_ERRORS 5
     #endif
 
+    #if ENABLED(VIRTUAL_STORAGE)
+      // The queue's next write slot can be reused by a host command between chunks.
+      static char partial[MAX_CMD_SIZE];
+      static int partial_count;
+      static uint8_t partial_state;
+      if (remote && card.flag.reset_virtual_line) {
+        card.flag.reset_virtual_line = false;
+        partial_state = PS_NORMAL;
+        partial_count = 0;
+      }
+      if (remote && card.eof()) return card.fileHasFinished();
+    #endif
     int sd_count = 0;
     uint16_t sd_read_errors = 0;
     while (!ring_buffer.full() && !card.eof()) {
-      const int16_t n = card.get();
+      #if ENABLED(VIRTUAL_STORAGE)
+        const int16_t n = remote ? card.getVirtual() : card.get();
+        if (remote && n < 0) return; // Only virtualTask handles faults. Never commit a partial line.
+      #else
+        const int16_t n = card.get();
+      #endif
       const bool card_eof = card.eof();
       if (n < 0 && !card_eof) {
         SERIAL_ERROR_MSG(STR_SD_ERR_READ);
@@ -643,10 +661,20 @@ void GCodeQueue::get_serial_commands() {
       CommandLine &command = ring_buffer.commands[ring_buffer.index_w];
       const char sd_char = (char)n;
       const bool is_eol = ISEOL(sd_char);
+      #if ENABLED(VIRTUAL_STORAGE)
+        if (remote) {
+          if (!is_eol) process_stream_char(sd_char, partial_state, partial, partial_count);
+          if (!is_eol && !card_eof) continue;
+          sd_count = partial_count;
+          memcpy(command.buffer, partial, sd_count);
+          partial_count = 0;
+          partial_state = PS_NORMAL;
+        }
+      #endif
       if (is_eol || card_eof) {
 
         // Reset stream state, terminate the buffer, and commit a non-empty command
-        if (!is_eol && sd_count) ++sd_count;          // End of file with no newline
+        if (!remote && !is_eol && sd_count) ++sd_count;          // End of file with no newline
         if (!process_line_done(sd_input_state, command.buffer, sd_count)) {
 
           // M808 L saves the sdpos of the next line. M808 loops to a new sdpos.
@@ -662,14 +690,18 @@ void GCodeQueue::get_serial_commands() {
           // Put the new command into the buffer (no "ok" sent)
           ring_buffer.commit_command(true);
 
+          TERN_(VIRTUAL_STORAGE, if (remote) card.virtual_committed_pos = card.getIndex());
+
           // Prime Power-Loss Recovery for the NEXT commit_command
-          TERN_(POWER_LOSS_RECOVERY, recovery.cmd_sdpos = card.getIndex());
+          TERN_(POWER_LOSS_RECOVERY, if (!remote) recovery.cmd_sdpos = card.getIndex());
         }
 
+        if (remote && !card.isStillFetching()) return;
         if (card.eof()) {
           // Handle end of file reached
           card.fileHasFinished();
           TERN_(CREALITY_RTS, RTS_FileHasFinished());
+          if (remote) return;
         }
       }
       else {

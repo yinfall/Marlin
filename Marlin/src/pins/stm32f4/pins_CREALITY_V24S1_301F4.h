@@ -51,6 +51,16 @@
 #define EXP3_03_PIN                         PA2
 #define EXP3_04_PIN                         PA3
 
+#if ALL(VIRTUAL_STORAGE, VIRTUAL_STORAGE_ENCODER)
+  // Original S1 display harness, with the encoder wired directly to EXP3.
+  #define EXP3_05_PIN                       PB14
+  #define EXP3_07_PIN                       PB12
+  #define EXP3_08_PIN                       PB15
+  #define VIRTUAL_STORAGE_EN1_PIN          EXP3_08_PIN
+  #define VIRTUAL_STORAGE_EN2_PIN          EXP3_07_PIN
+  #define VIRTUAL_STORAGE_ENC_PIN          EXP3_05_PIN
+#endif
+
   /**
    *          ----
    *     VCC | 1  |

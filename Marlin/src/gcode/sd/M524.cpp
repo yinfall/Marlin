@@ -25,6 +25,9 @@
 #if HAS_MEDIA
 
 #include "../gcode.h"
+#if ENABLED(VIRTUAL_STORAGE)
+  #include "../../MarlinCore.h"
+#endif
 #include "../../sd/cardreader.h"
 
 #if ENABLED(EXTENSIBLE_UI)
@@ -35,6 +38,13 @@
  * M524: Abort the current SD print job (started with M24)
  */
 void GcodeSuite::M524() {
+  #if ENABLED(VIRTUAL_STORAGE)
+    if (card.flag.virtual_job && !card.flag.sdprintdone) {
+      card.flag.abort_sd_printing = true;
+      marlin.end_waiting();
+      return;
+    }
+  #endif
 
   #if ENABLED(EXTENSIBLE_UI)
 
