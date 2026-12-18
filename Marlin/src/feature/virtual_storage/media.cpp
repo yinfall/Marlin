@@ -23,6 +23,12 @@
 #if HAS_LEVELING
   #include "../bedlevel/bedlevel.h"
 #endif
+#if ENABLED(ADVANCED_PAUSE_FEATURE)
+  #include "../pause.h"
+#endif
+#if HAS_FILAMENT_SENSOR
+  #include "../runout.h"
+#endif
 
 uint32_t CardReader::virtual_committed_pos = 0;
 
@@ -341,6 +347,14 @@ void CardReader::virtualTask() {
     thermalManager.cooldown();
   }
   else if (action == ActUserConfirm) {
+    #if M600_PURGE_MORE_RESUMABLE
+      if (flag.virtual_m600_menu_wait) {
+        pause_menu_response = PAUSE_RESPONSE_RESUME_PRINT;
+        #if HAS_FILAMENT_SENSOR
+          if (runout.filament_ran_out) runout.reset();
+        #endif
+      }
+    #endif
     TERN_(HAS_RESUME_CONTINUE, marlin.user_resume());
   }
   else if (action == ActQuickStop) {
@@ -511,7 +525,7 @@ void CardReader::virtualTask() {
     if (motion.axis_was_homed(Z_AXIS)) fl |= 0x04;
     if (TERN0(HAS_LEVELING, planner.leveling_active)) fl |= 0x08;
     if (TERN0(HAS_LEVELING, leveling_is_valid())) fl |= 0x10;
-    if (TERN0(HAS_RESUME_CONTINUE, marlin.wait_for_user)) fl |= 0x20;
+    if (TERN0(HAS_RESUME_CONTINUE, marlin.wait_for_user) || flag.virtual_m600_menu_wait) fl |= 0x20;
     if (TERN0(HAS_HOTEND, !thermalManager.tooColdToExtrude(0))) fl |= 0x40;
     if (planner.has_blocks_queued() || queue.has_commands_queued()) fl |= 0x80;
     t.flags = fl;

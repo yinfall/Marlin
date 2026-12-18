@@ -311,6 +311,7 @@ bool load_filament(const float slow_load_length/*=0*/, const float fast_load_len
           #if HAS_FILAMENT_SENSOR
             bool ran_out = runout.filament_ran_out;
           #endif
+          TERN_(VIRTUAL_STORAGE, card.flag.virtual_m600_menu_wait = true);
           while (pause_menu_response == PAUSE_RESPONSE_WAIT_FOR && !TERN0(VIRTUAL_STORAGE, card.virtualAborting())) {
             marlin.idle_no_sleep();
             #if HAS_FILAMENT_SENSOR
@@ -323,6 +324,7 @@ bool load_filament(const float slow_load_length/*=0*/, const float fast_load_len
               }
             #endif
           }
+          TERN_(VIRTUAL_STORAGE, card.flag.virtual_m600_menu_wait = false);
         }
       #endif
 

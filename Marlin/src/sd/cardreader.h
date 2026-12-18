@@ -74,7 +74,7 @@ typedef struct {
        workDirIsRoot:1,         // The working directory is / so there's no parent
        abort_sd_printing:1      // Abort by calling abortSDPrinting() at the main loop()
        #if ENABLED(VIRTUAL_STORAGE)
-         , virtual_job:1, virtual_open:1, reset_virtual_line:1, virtual_park_wait:1, virtual_link_paused:1
+         , virtual_job:1, virtual_open:1, reset_virtual_line:1, virtual_park_wait:1, virtual_link_paused:1, virtual_m600_menu_wait:1
        #endif
        #if MEDIA_SUPPORT_BIN_FILES
          , filenameIsBin:1      // The working item is a BIN file
