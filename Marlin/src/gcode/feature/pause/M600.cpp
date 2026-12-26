@@ -26,6 +26,9 @@
 
 #include "../../gcode.h"
 #include "../../../feature/pause.h"
+#if ENABLED(VIRTUAL_STORAGE)
+  #include "../../../sd/cardreader.h"
+#endif
 #include "../../../module/motion.h"
 #include "../../../module/printcounter.h"
 
@@ -163,6 +166,10 @@ void GcodeSuite::M600() {
     #endif
   );
 
+  #if ENABLED(VIRTUAL_STORAGE)
+    card.virtual_pause_cause = TERN0(HAS_FILAMENT_SENSOR, runout.filament_ran_out)
+      ? CardReader::PauseCause::Runout : CardReader::PauseCause::Filament;
+  #endif
   if (pause_print(retract, park_point, true, unload_length DXC_PASS)) {
     if (standardM600) {
       wait_for_confirmation(true, beep_count DXC_PASS);

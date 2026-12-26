@@ -324,6 +324,9 @@ public:
     static bool virtualAborting() { return flag.virtual_job && flag.abort_sd_printing; }
     static void virtualInit();
     static void virtualTask();
+    static void virtualKeepAlive();
+    enum class PauseCause : uint8_t { None, Link, Control, Filament, Runout, Park };
+    static PauseCause virtual_pause_cause, virtual_queued_pause;
     static void virtualNotifyKill(FSTR_P const err, FSTR_P const comp=nullptr);
     static void selectVirtual(const char *name);
     static bool deferVirtualStart(const bool start);
@@ -448,7 +451,7 @@ private:
   //
   static bool is_visible_entity(const dir_t &p OPTARG(CUSTOM_FIRMWARE_UPLOAD, const bool binFiles=false));
   static int16_t countVisibleItems(MediaFile dir);
-  static void selectByIndex(MediaFile dir, const int16_t index);
+  static void selectByIndex(MediaFile dir, const int16_t index OPTARG(VIRTUAL_STORAGE, dir_t *metadata=nullptr));
   static void selectByName(MediaFile dir, const char * const match);
   static void printListing(
     MediaFile parent, const char * const prepend, const uint8_t lsflags

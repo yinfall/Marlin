@@ -259,11 +259,12 @@ int16_t CardReader::countVisibleItems(MediaFile dir) {
 //
 // Get file/folder info for an item by index
 //
-void CardReader::selectByIndex(MediaFile dir, const int16_t index) {
+void CardReader::selectByIndex(MediaFile dir, const int16_t index OPTARG(VIRTUAL_STORAGE, dir_t *metadata)) {
   dir_t p;
   for (int16_t cnt = 0; dir.readDir(&p, longFilename) > 0;) {
     if (is_visible_entity(p)) {
       if (cnt == index) {
+        TERN_(VIRTUAL_STORAGE, if (metadata) *metadata = p);
         createFilename(filename, p);
         return;  // 0 based index
       }

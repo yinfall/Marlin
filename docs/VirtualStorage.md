@@ -48,12 +48,18 @@ Each frame starts and ends with 7E. Escape 7E and 7D with 7D followed by the ori
 
 State values 0–7 are idle, opening, selected, printing, paused, finishing, busy and error. A normal reply echoes opcode, session, sequence and offset. Only one request is in flight. The server caches its last reply, including control actions. Retries reuse the sequence after 200 ms, at most three times. Missing TX capacity for 800 ms also faults. The server drops abandoned sessions after three seconds. CRC protects against corruption. It provides no authentication.
 
+## Probe waits and diagnostics
+
+During long `safe_delay()` calls the foreground loop pumps UART every 10 ms and retains the 50 ms thermal service interval. The pump reuses the last telemetry snapshot without encoder input or directory entries. Only the normal idle task consumes controls. A queued control blocks a new EVENT until it is consumed.
+
+EVENT with byte 45 equal to FF can carry a diagnostic suffix instead of a filename. Byte 56 is D4. Little-endian uint32 fields at offsets 57, 61, 65 and 69 carry maximum service gap in milliseconds, MCU receive errors, MCU retry attempts and link pauses since MCU startup. Byte 73 is the last known pause cause (0 none, 1 link, 2 screen/web, 3 filament change, 4 runout, 5 M25). These counters have a different lifetime from the Linux UART server counters. When byte 45 is a directory index, offsets 48 and 52 instead hold file size and packed FAT modification date/time (date in high 16 bits).
+
 ## Host tests
 
 From the Marlin root under Linux or WSL, with gcc, g++, libutil and sanitizer support, run:
 
     bash buildroot/tests/virtual-storage/loopback.sh ../ender3s1_F1C100s_screen
 
-To include the LVGL UI, set LVGL_SOURCE to the absolute path of an LVGL v9.2.2 checkout. MARLIN_TEST_FRAME optionally names a raw 480×272 XRGB8888 output file. Tests use a PTY and a temporary file, with no printer or physical UART. They cover discovery, file enumeration, read retry, duplicate replies, seek, EOF, file mutation, server loss, stalled TX, rediscovery and symlink rejection. UI tests also exercise selection confirmation and pause, resume and cancellation replies.
+To include the LVGL UI, set LVGL_SOURCE to the absolute path of an LVGL v9.2.2 checkout. MARLIN_TEST_FRAME optionally names a raw 272×480 XRGB8888 output file. Tests use a PTY and a temporary file, with no printer or physical UART. They cover discovery, file enumeration, read retry, duplicate replies, seek, EOF, file mutation, server loss, stalled TX, rediscovery and symlink rejection. UI tests also exercise selection confirmation and pause, resume and cancellation replies.
 
 Hardware acceptance still requires UART throughput and overrun measurements under planner load, cache low water marks, RAM peak, encoder polarity, independent reboots, real SD insertion and removal and recovery-file retention. Do not infer hardware readiness from the host tests.

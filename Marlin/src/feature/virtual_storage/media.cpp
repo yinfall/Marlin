@@ -30,6 +30,8 @@
   #include "../runout.h"
 #endif
 
+CardReader::PauseCause CardReader::virtual_queued_pause = CardReader::PauseCause::None;
+CardReader::PauseCause CardReader::virtual_pause_cause = CardReader::PauseCause::None;
 uint32_t CardReader::virtual_committed_pos = 0;
 
 namespace {
@@ -106,6 +108,29 @@ namespace {
   #else
     auto &link_port = CAT(Serial, VIRTUAL_STORAGE_SERIAL_PORT);
   #endif
+
+  VirtualStorage::Telemetry heartbeat;
+  millis_t last_service, max_gap;
+  uint32_t link_pauses;
+  bool servicing;
+
+  void receive_link(const millis_t now) {
+    if (last_service && now - last_service > max_gap) max_gap = now - last_service;
+    last_service = now;
+    for (uint16_t budget = 256; budget && link_port.available(); --budget) {
+      const int c = link_port.read();
+      if (c >= 0) source.receive(c, now);
+    }
+  }
+
+  void transmit_link(const millis_t now) {
+    source.tick(now);
+    for (int room = link_port.availableForWrite(); room > 0; --room) {
+      const int16_t c = source.transmit(now);
+      if (c < 0) break;
+      link_port.write(uint8_t(c));
+    }
+  }
 
   void pack_sd_name(char *dst, const size_t cap, const char *dos_name, const char *long_name) {
     if (!dos_name || !*dos_name) { dst[0] = 0; return; }
@@ -192,13 +217,27 @@ bool CardReader::deferVirtualStart(const bool start) {
   return true;
 }
 
+void CardReader::virtualKeepAlive() {
+  if (servicing || (source.state() != Client::Active && source.state() != Client::Online)) return;
+  servicing = true;
+  const millis_t now = millis();
+  receive_link(now);
+  // Never replay clicks, SD list entries or queued commands. A CONTROL reply
+  // remains pending until virtualTask consumes it in the normal idle loop.
+  if (now - last_event >= 100 && last_event && source.event(heartbeat)) last_event = now;
+  transmit_link(now);
+  servicing = false;
+}
+
 void CardReader::virtualTask() {
+  if (servicing) return;
+  struct ServiceGuard {
+    ServiceGuard() { servicing = true; }
+    ~ServiceGuard() { servicing = false; }
+  } guard;
   const millis_t now = millis();
   if (virtualAborting()) marlin.end_waiting();
-  for (uint16_t budget = 256; budget && link_port.available(); --budget) {
-    const int c = link_port.read();
-    if (c >= 0) source.receive(c, now);
-  }
+  receive_link(now);
 
   // Control replies are accepted once, only in the corresponding job state.
   const uint8_t action = source.take_action();
@@ -267,8 +306,10 @@ void CardReader::virtualTask() {
   }
   else if ((flag.virtual_open || flag.virtual_link_paused || local_job) && !flag.abort_sd_printing
            && (action == ActPause || action == ActResume || action == ActCancel)) {
-    if (action == ActPause && isPrinting() && !queue.injected_commands_P)
+    if (action == ActPause && isPrinting() && !queue.injected_commands_P) {
+      virtual_queued_pause = PauseCause::Control;
       queue.inject(F("M25"));
+    }
     if (action == ActResume && !isPrinting() && !flag.virtual_link_paused) {
       // M125 runs inside the queue dispatcher. A queued M24 can't release its wait.
       const ResumeAction action_on_resume = flag.virtual_job
@@ -461,7 +502,7 @@ void CardReader::virtualTask() {
   }
 
   const millis_t ev_period = sd_scan_active ? 25 : 100;
-  if (now - last_event >= ev_period) {
+  if (now - last_event >= ev_period && source.can_event()) {
     if (now - error_time >= 6000) report_error = false;
     Telemetry t;
     const bool is_local = !flag.virtual_job && isFileOpen();
@@ -547,11 +588,18 @@ void CardReader::virtualTask() {
       bool found = false;
       if (isMounted() && !flag.virtual_job && !isFileOpen()) {
         while (sd_scan_cursor < sd_scan_total && sd_scan_out_idx < 128) {
-          selectFileByIndex(int16_t(sd_scan_cursor++));
+          dir_t metadata{};
+          workDir.rewind();
+          filename[0] = 0;
+          selectByIndex(workDir, int16_t(sd_scan_cursor++), &metadata);
+          hal.watchdog_refresh();
           if (flag.filenameIsDir || !filename[0]) continue;
           pack_sd_name(t.sd_name, sizeof(t.sd_name), filename, longest_filename());
           t.sd_entry_idx = sd_scan_out_idx++;
           t.sd_entry_count = sd_scan_total;
+          t.sd_entry_size = metadata.fileSize;
+          // No print is open while listing. Reuse its size slot for sortable FAT time.
+          t.job_filesize = uint32_t(metadata.lastWriteDate) << 16 | metadata.lastWriteTime;
           found = true;
           break;
         }
@@ -567,18 +615,21 @@ void CardReader::virtualTask() {
       strlcpy(t.sd_name, longest_filename(), sizeof(t.sd_name));
     }
 
+    t.max_service_gap_ms = max_gap;
+    t.link_pauses = link_pauses;
+    t.pause_reason = uint8_t(virtual_pause_cause);
     if (source.event(t)) {
+      heartbeat = t;
+      heartbeat.delta = heartbeat.buttons = 0;
+      if (heartbeat.sd_entry_idx < 128) heartbeat.job_filesize = 0;
+      heartbeat.sd_entry_idx = 0xFF;
+      heartbeat.sd_name[0] = 0;
       encoder.clear();
       last_event = now;
     }
   }
 
-  source.tick(now);
-  for (int room = link_port.availableForWrite(); room > 0; --room) {
-    const int16_t c = source.transmit(now);
-    if (c < 0) break;
-    link_port.write(uint8_t(c));
-  }
+  transmit_link(now);
 
   if (fw_state != FwIdle) return;
 
@@ -605,9 +656,14 @@ void CardReader::virtualTask() {
       // Link lost mid-print: auto-pause & park so we can resume seamlessly on reconnect!
       flag.virtual_open = false;
       flag.virtual_link_paused = true;
+      ++link_pauses;
+      virtual_pause_cause = PauseCause::Link;
       reconnect_time = now;
       source.acknowledge_fault();
-      if (isPrinting() && !queue.injected_commands_P) queue.inject(F("M25"));
+      if (isPrinting() && !queue.injected_commands_P) {
+        virtual_queued_pause = PauseCause::Link;
+        queue.inject(F("M25"));
+      }
       SERIAL_ECHOLNPGM("Virtual storage link lost - paused for reconnect");
     }
     return;

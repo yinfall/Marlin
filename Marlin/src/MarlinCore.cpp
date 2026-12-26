@@ -289,13 +289,23 @@
  * Spin in place here while keeping temperature processing alive
  */
 void safe_delay(millis_t ms) {
-  while (ms > 50) {
-    ms -= 50;
-    delay(50);
-    thermalManager.task();
-  }
-  delay(ms);
-  thermalManager.task(); // This keeps us safe if too many small safe_delay() calls are made
+  do {
+    const millis_t slice = ms > 50 ? 50 : ms;
+    ms -= slice;
+    #if ENABLED(VIRTUAL_STORAGE)
+      // Keep UART2 responsive without dispatching controls or re-entering idle().
+      millis_t remaining = slice;
+      while (remaining >= 10) {
+        delay(10);
+        remaining -= 10;
+        if (!marlin.is(MF_INITIALIZING)) card.virtualKeepAlive();
+      }
+      if (remaining) delay(remaining);
+    #else
+      delay(slice);
+    #endif
+    thermalManager.task(); // Also service the final short delay
+  } while (ms);
 }
 
 // Singleton for Marlin global data and methods

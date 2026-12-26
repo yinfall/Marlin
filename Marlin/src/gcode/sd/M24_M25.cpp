@@ -125,7 +125,12 @@ void GcodeSuite::M24() {
  *   position. 'M24' will move the head back before resuming the print.
  */
 void GcodeSuite::M25() {
-  TERN_(VIRTUAL_STORAGE, if (card.deferVirtualStart(false)) return);
+  #if ENABLED(VIRTUAL_STORAGE)
+    const auto cause = card.virtual_queued_pause;
+    card.virtual_queued_pause = CardReader::PauseCause::None;
+    if (card.deferVirtualStart(false)) return;
+    card.virtual_pause_cause = cause == CardReader::PauseCause::None ? CardReader::PauseCause::Park : cause;
+  #endif
 
   #if ENABLED(PARK_HEAD_ON_PAUSE)
 

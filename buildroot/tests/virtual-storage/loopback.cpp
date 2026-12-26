@@ -158,6 +158,8 @@ int main(int argc, char **argv) {
       t.flags2 = 0x01; // MCU SD mounted
       t.elapsed_s = 125;
       t.sd_entry_idx = sd_idx;
+      if (sd_idx < 128) t.job_filesize = 0x59A10000UL + sd_idx;
+      if (sd_idx == 0xFE) t.sd_entry_count = 2;
       if (sd_name) snprintf(t.sd_name, sizeof t.sd_name, "%s", sd_name);
       assert(client.event(t));
       exchange();
@@ -184,8 +186,9 @@ int main(int argc, char **argv) {
     exchange();
     assert(client.take_action() == VirtualStorage::ActSdList);
     usleep(120000);
-    // Stream one MCU TF file entry + end marker, select it & confirm -> ActStartLocal
-    send_tel(0, 0, 0, 0, 0, "CUBE~1.GCO\tcal_cube.gcode");
+    // Newer FAT timestamp must win even though the older file sorts first by name.
+    send_tel(0, 0, 0, 0, 0, "AAA.GCO\taaa.gcode");
+    send_tel(0, 0, 0, 0, 1, "CUBE~1.GCO\t实体34.gcode");
     send_tel(0, 0, 0, 0, 0xFE, nullptr);
     send_tel(0, 0, 0, 1); // Select row 0 -> open Confirm
     send_tel(0, 0, 1, 1); // Confirm -> sends ActStartLocal("CUBE~1.GCO")
@@ -235,6 +238,9 @@ int main(int argc, char **argv) {
     status(3, 0, 0); // Enter Printing screen (btn 0 = Pause)
     status(3, 0, 1); // Click Pause
     status(3, 0, 0);
+    // A keep-alive must not overwrite a queued control before idle() consumes it.
+    assert(!client.can_event());
+    assert(!client.event(3, 37, 0, false));
     assert(client.take_action() == VirtualStorage::ActPause);
     status(4, 0, 0); // Enter Paused screen (btn 0 = Resume)
     status(4, 0, 1); // Click Resume
@@ -270,6 +276,13 @@ int main(int argc, char **argv) {
   assert(client.available() == 512);
   for (int i = 0; i < 7; ++i) exchange();
   assert(client.available() == 4096);
+  // Hold G-code consumption across a long probe recovery, still sending telemetry.
+  for (int ms = 0; ms < 4200; ms += 100) {
+    now += 100;
+    assert(client.event(3, 0, 0, false));
+    exchange();
+    assert(client.state() == Client::Active && client.available() == 4096 && !client.index());
+  }
   for (int i = 0; i < 10003; ++i) {
     if (!client.available()) exchange();
     assert(client.get() == (i & 255));

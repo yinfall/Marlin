@@ -32,6 +32,8 @@ namespace VirtualStorage {
     uint16_t sd_entry_count = 0;
     uint32_t sd_entry_size = 0;
     uint32_t job_filesize = 0;
+    uint32_t max_service_gap_ms = 0, link_pauses = 0;
+    uint8_t pause_reason = 0;
     char sd_name[40] = {};
   };
 
@@ -72,6 +74,7 @@ namespace VirtualStorage {
     enum : uint16_t { Header = 14, Flag = 0x7E, Escape = 0x7D };
     State phase = Offline;
     Op pending = None;
+    uint32_t rx_errors = 0, retries = 0;
     uint32_t session = 0, seq = 0, offset = 0, position = 0, length = 0, stamp = 0, arg32 = 0;
     uint16_t head = 0, used = 0, received = 0, sent = 0, txlen = 0;
     uint8_t tries = 0, cache[capacity], rx[Header + block + 2], tx[Header + 96 + 2];
@@ -134,7 +137,10 @@ namespace VirtualStorage {
 
     void accept(const uint32_t now) {
       if (received < Header + 2 || rx[0] != 1
-          || checksum(rx, received - 2) != (rx[received - 2] | uint16_t(rx[received - 1]) << 8)) return;
+          || checksum(rx, received - 2) != (rx[received - 2] | uint16_t(rx[received - 1]) << 8)) {
+        if (received) ++rx_errors;
+        return;
+      }
       const uint32_t id = load(rx + 2);
       const uint16_t n = received - Header - 2;
       const uint8_t *data = rx + Header;
@@ -242,7 +248,7 @@ namespace VirtualStorage {
         discard = escaped = false;
       }
       else if (!discard) {
-        if (received == sizeof(rx)) discard = true;
+        if (received == sizeof(rx)) { discard = true; ++rx_errors; }
         else if (!escaped && c == Escape) escaped = true;
         else {
           rx[received++] = escaped ? c ^ 0x20 : c;
@@ -271,7 +277,7 @@ namespace VirtualStorage {
         }
         else if (now - stamp >= 200) {
           if (++tries > 3) stop(Fault);
-          else { sent = 0; timing_tx = false; }
+          else { ++retries; sent = 0; timing_tx = false; }
         }
         return;
       }
@@ -281,8 +287,10 @@ namespace VirtualStorage {
         request(Ping);
     }
 
+    bool can_event() const { return !action && !pending && (phase == Online || phase == Active); }
+
     bool event(const Telemetry &t) {
-      if (pending || (phase != Online && phase != Active)) return false;
+      if (!can_event()) return false;
       uint8_t buf[96];
       buf[0] = t.state;
       buf[1] = t.percent;
@@ -313,6 +321,16 @@ namespace VirtualStorage {
         const size_t nlen = strnlen(t.sd_name, 39);
         memcpy(buf + len, t.sd_name, nlen);
         len += uint16_t(nlen);
+      }
+      // v4 diagnostics share the optional filename space. Legacy UIs ignore index FF.
+      else if (t.sd_entry_idx == 0xFF) {
+        buf[56] = 0xD4;
+        store(buf + 57, t.max_service_gap_ms);
+        store(buf + 61, rx_errors);
+        store(buf + 65, retries);
+        store(buf + 69, t.link_pauses);
+        buf[73] = t.pause_reason;
+        len = 74;
       }
       request(Event, 0, reinterpret_cast<const char*>(buf), len);
       return true;
