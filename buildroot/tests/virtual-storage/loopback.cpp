@@ -276,6 +276,39 @@ int main(int argc, char **argv) {
   assert(client.available() == 512);
   for (int i = 0; i < 7; ++i) exchange();
   assert(client.available() == 4096);
+  // S1 incident: 63 UART slots, then a 1402ms gap before the next idle.
+  // Continue the partial frame, including a split escape, without retrying.
+  for (const int limit : {0, 63, 255}) {
+    VirtualStorage::Telemetry t;
+    t.state = 3;
+    t.pos_x = 0x7D7E;
+    assert(client.event(t));
+    client.tick(now, true);
+    Bytes wire;
+    for (int i = 0; i < (limit ? limit : 255); ++i) {
+      const int16_t c = client.transmit(now);
+      if (c < 0) break;
+      wire.push_back(c);
+      if (!limit && c == 0x7D) break;
+    }
+    if (!limit) assert(wire.back() == 0x7D);
+    assert(write(master, wire.data(), wire.size()) == ssize_t(wire.size()));
+    now += 1402;
+    if (limit < 255) {
+      assert(wire.back() != 0x7E);
+      client.tick(now, true);
+      exchange();
+    }
+    else {
+      // Normal service drains buffered replies before checking for timeouts.
+      assert(wire.back() == 0x7E);
+      feed(response());
+      client.tick(now, true);
+    }
+    assert(client.state() == Client::Active && client.can_event());
+    assert(client.available() == 4096 && !client.index());
+  }
+  puts("PASS delayed partial and complete TX after 1402ms");
   // Hold G-code consumption across a long probe recovery, still sending telemetry.
   for (int ms = 0; ms < 4200; ms += 100) {
     now += 100;
@@ -300,9 +333,26 @@ int main(int argc, char **argv) {
   assert(client.state() == Client::Online);
   assert(client.open("part.gcode"));
   exchange();
+  // Drop the session after a complete line plus a partially consumed next
+  // line. Reopen at the committed byte, never at the FIFO read-ahead index.
+  exchange();
+  for (int i = 0; i < 49; ++i) assert(client.get() == i);
+  const uint32_t committed = 42, original_size = client.size();
+  shutdown_server();
+  launch(argv[1], argv[2]);
+  assert(client.state() == Client::Fault && client.failure == Client::SessionChanged);
+  client.acknowledge_fault();
+  feed(response());
+  exchange();
+  assert(client.open("part.gcode"));
+  exchange();
+  assert(client.size() == original_size && client.seek(committed));
+  exchange();
+  for (int i = committed; i < 512; ++i) assert(client.get() == (i & 255));
+  puts("PASS reconnect at committed offset with discarded partial input");
   assert(truncate(path.c_str(), 100) == 0);
   exchange();
-  assert(client.get() == Client::Failed);
+  assert(client.get() == Client::Failed && client.failure == Client::Rejected);
   shutdown_server();
 
   client.acknowledge_fault();
@@ -327,13 +377,20 @@ int main(int argc, char **argv) {
     now += 201;
   }
   client.tick(now);
-  assert(client.get() == Client::Failed);
+  assert(client.get() == Client::Failed && client.failure == Client::NoResponse);
   client.acknowledge_fault();
   launch(argv[1], argv[2]);
-  client.tick(now);
-  now += 801;
-  client.tick(now);
-  assert(client.state() == Client::Fault);
+  // Actual backpressure must still fault, even after partial progress.
+  client.tick(now, true);
+  assert(client.transmit(now) == 0x7E);
+  assert(client.transmit(now) == 1);
+  now += 799;
+  client.tick(now, false);
+  assert(client.state() == Client::Discovering);
+  ++now;
+  client.tick(now, false);
+  assert(client.state() == Client::Fault && client.failure == Client::TxStalled);
+  assert(client.failure_sent == 1 && client.failure_length == 16);
   client.acknowledge_fault();
   feed(response());
   assert(client.state() == Client::Discovering);

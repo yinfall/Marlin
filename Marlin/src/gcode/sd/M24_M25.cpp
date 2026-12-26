@@ -68,7 +68,7 @@
  *     T<time>  Elapsed time since start of print
  */
 void GcodeSuite::M24() {
-  TERN_(VIRTUAL_STORAGE, if (card.deferVirtualStart(true)) return);
+  TERN_(VIRTUAL_STORAGE, if (card.flag.virtual_link_paused || card.deferVirtualStart(true)) return);
   // A UI that parked the nozzle on pause may need to unpark first
   if (TERN0(EXTENSIBLE_UI, ExtUI::onResumeRequest())) return;
 

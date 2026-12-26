@@ -54,6 +54,10 @@ During long `safe_delay()` calls the foreground loop pumps UART every 10 ms and 
 
 EVENT with byte 45 equal to FF can carry a diagnostic suffix instead of a filename. Byte 56 is D4. Little-endian uint32 fields at offsets 57, 61, 65 and 69 carry maximum service gap in milliseconds, MCU receive errors, MCU retry attempts and link pauses since MCU startup. Byte 73 is the last known pause cause (0 none, 1 link, 2 screen/web, 3 filament change, 4 runout, 5 M25). These counters have a different lifetime from the Linux UART server counters. When byte 45 is a directory index, offsets 48 and 52 instead hold file size and packed FAT modification date/time (date in high 16 bits).
 
+A D5 marker at offset 74 extends D4 without changing the 96-byte EVENT limit. Bytes 75–78 hold the last link pause failure (0 none, 1 new session, 2 rejected request, 3 stalled UART, 4 missing reply), unescaped bytes sent, frame length excluding delimiters, and parser command letter. Little-endian fields at 79, 81 and 85 are the command number (u16), MCU uptime in ms (u32) and committed file offset (u32). Offsets 89, 91 and 93 hold maximum service gaps in ms (u16, saturated) observed with G28 or G29 selected or at a BL24CXX byte boundary. These measurements can overlap and do not measure total command duration.
+
+The S1 uses a 256-byte TX ring. A delayed service call with space to write continues the same frame. A continuously full ring still faults after 800 ms. The BL24CXX driver pumps the transport after each completed byte transaction, outside the I2C exchange. While a virtual job is disconnected, queue input stays suspended until OPEN and seek complete. The local TF file is never used as a fallback.
+
 ## Host tests
 
 From the Marlin root under Linux or WSL, with gcc, g++, libutil and sanitizer support, run:

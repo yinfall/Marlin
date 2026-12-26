@@ -324,7 +324,7 @@ public:
     static bool virtualAborting() { return flag.virtual_job && flag.abort_sd_printing; }
     static void virtualInit();
     static void virtualTask();
-    static void virtualKeepAlive();
+    static void virtualKeepAlive(const bool eeprom=false);
     enum class PauseCause : uint8_t { None, Link, Control, Filament, Runout, Park };
     static PauseCause virtual_pause_cause, virtual_queued_pause;
     static void virtualNotifyKill(FSTR_P const err, FSTR_P const comp=nullptr);

@@ -6,6 +6,12 @@
 #include "../../libs/crc16.h"
 
 namespace VirtualStorage {
+  struct LinkDiagnostics {
+    uint8_t fault_reason = 0, fault_sent = 0, fault_length = 0, fault_letter = 0;
+    uint16_t fault_code = 0, gap_g28 = 0, gap_g29 = 0, gap_eeprom = 0;
+    uint32_t fault_ms = 0, fault_pos = 0;
+  };
+
   struct Telemetry {
     uint8_t state = 0;
     uint8_t percent = 0;
@@ -34,6 +40,7 @@ namespace VirtualStorage {
     uint32_t job_filesize = 0;
     uint32_t max_service_gap_ms = 0, link_pauses = 0;
     uint8_t pause_reason = 0;
+    LinkDiagnostics diag;
     char sd_name[40] = {};
   };
 
@@ -66,6 +73,9 @@ namespace VirtualStorage {
   class Client {
   public:
     enum State : uint8_t { Offline, Discovering, Online, Listing, Opening, Active, Closing, Fault };
+    enum Failure : uint8_t { NoFailure, SessionChanged, Rejected, TxStalled, NoResponse };
+    Failure failure = NoFailure;
+    uint8_t failure_sent = 0, failure_length = 0;
     enum Result : int16_t { Wait = -1, End = -2, Failed = -3 };
     static constexpr uint16_t capacity = 4096, block = 512, telemetry_size = 56;
 
@@ -135,6 +145,14 @@ namespace VirtualStorage {
       tx_escape = false;
     }
 
+    void fail(const Failure why) {
+      failure = why;
+      // Count unescaped frame bytes, excluding the two delimiters.
+      failure_length = txlen;
+      failure_sent = !sent ? 0 : sent > txlen ? txlen : sent - 1;
+      stop(Fault);
+    }
+
     void accept(const uint32_t now) {
       if (received < Header + 2 || rx[0] != 1
           || checksum(rx, received - 2) != (rx[received - 2] | uint16_t(rx[received - 1]) << 8)) {
@@ -146,7 +164,7 @@ namespace VirtualStorage {
       const uint8_t *data = rx + Header;
       if (rx[1] == Ready && id && !n && !load(rx + 6)) {
         if (phase == Fault || id == session) return;
-        if (phase == Active || phase == Opening) { stop(Fault); return; }
+        if (phase == Active || phase == Opening) { fail(SessionChanged); return; }
         stop(Discovering);
         session = id;
         seq = 0;
@@ -154,7 +172,7 @@ namespace VirtualStorage {
         return;
       }
       if (!pending || id != session || load(rx + 6) != seq || load(rx + 10) != offset) return;
-      if (rx[1] == 0x7F) { stop(Fault); return; }
+      if (rx[1] == 0x7F) { fail(Rejected); return; }
       if (pending == Event && rx[1] == Control) {
         if (!n || n > 101) return;
         const uint8_t act = data[0];
@@ -269,14 +287,16 @@ namespace VirtualStorage {
       return c;
     }
 
-    void tick(const uint32_t now) {
+    void tick(const uint32_t now, const bool writable=false) {
       if (pending) {
         if (sent <= txlen + 1) {
-          if (!timing_tx) { stamp = now; timing_tx = true; }
-          else if (now - stamp >= 800) stop(Fault);
+          // A delayed producer is not a stalled UART. If space is available
+          // the caller will continue this exact frame (including any escape).
+          if (writable || !timing_tx) { stamp = now; timing_tx = true; }
+          else if (now - stamp >= 800) fail(TxStalled);
         }
         else if (now - stamp >= 200) {
-          if (++tries > 3) stop(Fault);
+          if (++tries > 3) fail(NoResponse);
           else { ++retries; sent = 0; timing_tx = false; }
         }
         return;
@@ -330,7 +350,18 @@ namespace VirtualStorage {
         store(buf + 65, retries);
         store(buf + 69, t.link_pauses);
         buf[73] = t.pause_reason;
-        len = 74;
+        buf[74] = 0xD5;
+        buf[75] = t.diag.fault_reason;
+        buf[76] = t.diag.fault_sent;
+        buf[77] = t.diag.fault_length;
+        buf[78] = t.diag.fault_letter;
+        store16(buf + 79, t.diag.fault_code);
+        store(buf + 81, t.diag.fault_ms);
+        store(buf + 85, t.diag.fault_pos);
+        store16(buf + 89, t.diag.gap_g28);
+        store16(buf + 91, t.diag.gap_g29);
+        store16(buf + 93, t.diag.gap_eeprom);
+        len = 95;
       }
       request(Event, 0, reinterpret_cast<const char*>(buf), len);
       return true;

@@ -590,6 +590,9 @@ void GCodeQueue::get_serial_commands() {
     static uint8_t sd_input_state = PS_NORMAL;
     // Get commands if there are more in the file
     const bool remote = TERN0(VIRTUAL_STORAGE, card.flag.virtual_open);
+    // A disconnected virtual job still owns the queue and its byte offset.
+    // Never fall through to myfile.read() while waiting for OPEN / seek.
+    TERN_(VIRTUAL_STORAGE, if (card.flag.virtual_job && !remote) return);
     if (!card.isStillFetching() || (!remote && !card.isInserted())) return;
 
     #if HAS_SD_DETECT

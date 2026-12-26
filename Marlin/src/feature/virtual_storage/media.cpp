@@ -112,10 +112,18 @@ namespace {
   VirtualStorage::Telemetry heartbeat;
   millis_t last_service, max_gap;
   uint32_t link_pauses;
-  bool servicing;
+  bool servicing, link_park_pending;
+  VirtualStorage::LinkDiagnostics diag;
 
-  void receive_link(const millis_t now) {
-    if (last_service && now - last_service > max_gap) max_gap = now - last_service;
+  void receive_link(const millis_t now, const bool eeprom=false) {
+    if (last_service) {
+      const millis_t gap = now - last_service;
+      if (gap > max_gap) max_gap = gap;
+      const uint16_t ms = gap > 65535 ? 65535 : gap;
+      if (eeprom && ms > diag.gap_eeprom) diag.gap_eeprom = ms;
+      if (ms > diag.gap_g28 && parser.is_command('G', 28)) diag.gap_g28 = ms;
+      if (ms > diag.gap_g29 && parser.is_command('G', 29)) diag.gap_g29 = ms;
+    }
     last_service = now;
     for (uint16_t budget = 256; budget && link_port.available(); --budget) {
       const int c = link_port.read();
@@ -124,8 +132,9 @@ namespace {
   }
 
   void transmit_link(const millis_t now) {
-    source.tick(now);
-    for (int room = link_port.availableForWrite(); room > 0; --room) {
+    int room = link_port.availableForWrite();
+    source.tick(now, room > 0);
+    for (; room > 0; --room) {
       const int16_t c = source.transmit(now);
       if (c < 0) break;
       link_port.write(uint8_t(c));
@@ -217,11 +226,11 @@ bool CardReader::deferVirtualStart(const bool start) {
   return true;
 }
 
-void CardReader::virtualKeepAlive() {
+void CardReader::virtualKeepAlive(const bool eeprom) {
   if (servicing || (source.state() != Client::Active && source.state() != Client::Online)) return;
   servicing = true;
   const millis_t now = millis();
-  receive_link(now);
+  receive_link(now, eeprom);
   // Never replay clicks, SD list entries or queued commands. A CONTROL reply
   // remains pending until virtualTask consumes it in the normal idle loop.
   if (now - last_event >= 100 && last_event && source.event(heartbeat)) last_event = now;
@@ -238,6 +247,14 @@ void CardReader::virtualTask() {
   const millis_t now = millis();
   if (virtualAborting()) marlin.end_waiting();
   receive_link(now);
+
+  if (link_park_pending && !queue.injected_commands_P) {
+    link_park_pending = false;
+    if (isStillPrinting()) {
+      virtual_queued_pause = PauseCause::Link;
+      queue.inject(F("M25"));
+    }
+  }
 
   // Control replies are accepted once, only in the corresponding job state.
   const uint8_t action = source.take_action();
@@ -387,7 +404,7 @@ void CardReader::virtualTask() {
   else if (action == ActCooldown) {
     thermalManager.cooldown();
   }
-  else if (action == ActUserConfirm) {
+  else if (action == ActUserConfirm && !flag.virtual_link_paused) {
     #if M600_PURGE_MORE_RESUMABLE
       if (flag.virtual_m600_menu_wait) {
         pause_menu_response = PAUSE_RESPONSE_RESUME_PRINT;
@@ -617,6 +634,7 @@ void CardReader::virtualTask() {
 
     t.max_service_gap_ms = max_gap;
     t.link_pauses = link_pauses;
+    t.diag = diag;
     t.pause_reason = uint8_t(virtual_pause_cause);
     if (source.event(t)) {
       heartbeat = t;
@@ -657,10 +675,18 @@ void CardReader::virtualTask() {
       flag.virtual_open = false;
       flag.virtual_link_paused = true;
       ++link_pauses;
+      diag.fault_reason = source.failure;
+      diag.fault_sent = source.failure_sent;
+      diag.fault_length = source.failure_length;
+      diag.fault_letter = parser.command_letter;
+      diag.fault_code = parser.codenum;
+      diag.fault_ms = now;
+      diag.fault_pos = virtual_committed_pos;
       virtual_pause_cause = PauseCause::Link;
       reconnect_time = now;
       source.acknowledge_fault();
-      if (isPrinting() && !queue.injected_commands_P) {
+      link_park_pending = isPrinting() && queue.injected_commands_P;
+      if (isPrinting() && !link_park_pending) {
         virtual_queued_pause = PauseCause::Link;
         queue.inject(F("M25"));
       }
@@ -710,6 +736,7 @@ void CardReader::virtualTask() {
 
 void CardReader::closeVirtual() {
   source.close();
+  link_park_pending = false;
   start_pending = flag.virtual_open = flag.virtual_link_paused = false;
   start_offset = virtual_committed_pos = 0;
   if (!flag.sdprinting) flag.virtual_job = false;

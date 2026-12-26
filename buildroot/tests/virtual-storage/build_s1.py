@@ -68,6 +68,8 @@ def configure(dest, cache):
             text = text.replace("#define SDCARD_SORT_ALPHA", "//#define SDCARD_SORT_ALPHA")
             # Hold a worst-case escaped frame even if idle is delayed during a read.
             text = text.replace("//#define RX_BUFFER_SIZE 1024", "#define RX_BUFFER_SIZE 2048")
+            # Largest escaped VS request is 226 bytes including both flags.
+            text = text.replace("#define TX_BUFFER_SIZE 32", "#define TX_BUFFER_SIZE 256")
             # Enable stable Marlin 2.1.3 Input Shaping (M593) + Smooth Linear Advance (E-sync)
             text = text.replace("//#define INPUT_SHAPING_X", "#define INPUT_SHAPING_X")
             text = text.replace("//#define INPUT_SHAPING_Y", "#define INPUT_SHAPING_Y")

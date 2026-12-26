@@ -30,6 +30,9 @@
  */
 
 #include "BL24CXX.h"
+#if ENABLED(VIRTUAL_STORAGE)
+  #include "../sd/cardreader.h"
+#endif
 #ifdef __STM32F1__
   #include <libmaple/gpio.h>
 #else
@@ -266,6 +269,7 @@ uint8_t BL24CXX::readOneByte(uint16_t ReadAddr) {
   IIC::wait_ack();
   temp = IIC::read_byte(0);
   IIC::stop();                                    // Generate a stop condition
+  TERN_(VIRTUAL_STORAGE, card.virtualKeepAlive(true));
   return temp;
 }
 
@@ -289,6 +293,7 @@ void BL24CXX::writeOneByte(uint16_t WriteAddr, uint8_t DataToWrite) {
   IIC::wait_ack();
   IIC::stop();                                    // Generate a stop condition
   delay(10);
+  TERN_(VIRTUAL_STORAGE, card.virtualKeepAlive(true));
 }
 
 // Start writing data of length Len at the specified address in BL24CXX
