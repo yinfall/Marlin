@@ -38,17 +38,30 @@ def configure(dest, cache):
                 text = text.replace("#define " + key, "//#define " + key)
             text = text.replace("#define DWIN_CREALITY_LCD_JYERSUI", "//#define DWIN_CREALITY_LCD_JYERSUI")
             text = text.replace("#define LCD_BED_TRAMMING", "//#define LCD_BED_TRAMMING")
+            # CR Touch: 3 mm travel clearance + 1 mm in HS mode, 2 mm on the second tap.
+            # Keep G28's initial lift independent of the reduced G29 travel clearance.
+            text = text.replace("//#define Z_CLEARANCE_FOR_HOMING  4", "#define Z_CLEARANCE_FOR_HOMING  5")
+            text = text.replace("#define Z_CLEARANCE_BETWEEN_PROBES  5", "#define Z_CLEARANCE_BETWEEN_PROBES  3")
+            text = text.replace("#define Z_CLEARANCE_MULTI_PROBE     5", "#define Z_CLEARANCE_MULTI_PROBE     2")
+            text = text.replace("#define Z_PROBE_FEEDRATE_FAST  (4*60)", "#define Z_PROBE_FEEDRATE_FAST  (8*60)")
+            text = text.replace("#define Z_PROBE_FEEDRATE_SLOW (Z_PROBE_FEEDRATE_FAST / 2)", "#define Z_PROBE_FEEDRATE_SLOW (2*60)")
+            text = text.replace("#define DEFAULT_MAX_FEEDRATE          { 500, 500, 5, 50 }",
+                                "#define DEFAULT_MAX_FEEDRATE          { 500, 500, 12, 50 }")
             # High-speed motion ceiling (controlled per-feature via slicer M204 / M493 / M900)
             text = text.replace("#define S_CURVE_ACCELERATION", "//#define S_CURVE_ACCELERATION")
             text = text.replace(
                 "#define DEFAULT_MAX_ACCELERATION      { 1000, 1000, 200, 2500 }",
-                "#define DEFAULT_MAX_ACCELERATION      { 4000, 3000, 200, 5000 }",
+                "#define DEFAULT_MAX_ACCELERATION      { 4000, 3000, 400, 5000 }",
             )
+            # M201 uses an independent ceiling, including when restoring existing machines.
+            text = text.replace("#define MAX_ACCEL_EDIT_VALUES       { 6000, 6000, 200, 20000 }",
+                                "#define MAX_ACCEL_EDIT_VALUES       { 6000, 6000, 400, 20000 }")
             text = text.replace("#define DEFAULT_ACCELERATION           500", "#define DEFAULT_ACCELERATION          2000")
             text = text.replace("#define DEFAULT_RETRACT_ACCELERATION   500", "#define DEFAULT_RETRACT_ACCELERATION  1500")
             text = text.replace("#define DEFAULT_TRAVEL_ACCELERATION   1000", "#define DEFAULT_TRAVEL_ACCELERATION   2500")
             text = text.replace("#define DEFAULT_EJERK  5.0", "#define DEFAULT_EJERK 10.0")
         else:
+            text = text.replace("#define BLTOUCH_HS_EXTRA_CLEARANCE    7", "#define BLTOUCH_HS_EXTRA_CLEARANCE    1")
             # No auto#.g at boot and no automatic XY homing on a lost link.
             text = text.replace("//#define NO_SD_AUTOSTART", "#define NO_SD_AUTOSTART")
             text = text.replace(r'#define EVENT_GCODE_SD_ABORT "G28XY\nM84"', '#define EVENT_GCODE_SD_ABORT "M84"')
